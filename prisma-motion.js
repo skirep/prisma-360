@@ -3,7 +3,6 @@ import { makeCanvasRenderer } from './canvas-manga.js';
 
 const TAU = Math.PI * 2;
 const DIRECTIONS = 8;
-const FRAMES = 4;
 const HALF_ROOM = 15;
 const EDGE = HALF_ROOM - 1.65;
 const GRAVITY = 19;
@@ -11,11 +10,16 @@ const JUMP_SPEED = 6.8;
 const JUMP_PREP = .085;
 const AIR_TIME = 2 * JUMP_SPEED / GRAVITY;
 const JUMP_END = JUMP_PREP + AIR_TIME + .09;
+const DODGE_LENGTH = .44;
+const CROUCH_FPS = 19;
+const JUMP_TIMING = [0, .03, .06, .084, .103, .137, .178, .225, .272, .356, .428, .52, .62, .75, .80];
 const CLIPS = {
-  idle: { fps: 4, label: 'En repòs' },
-  walk: { fps: 8, label: 'Caminant' },
-  run: { fps: 12, label: 'Corrent' },
-  jump: { fps: 0, label: 'Saltant' },
+  idle: { frames: 8, fps: 8, label: 'En repòs' },
+  walk: { frames: 16, fps: 18, label: 'Caminant' },
+  run: { frames: 16, fps: 28, label: 'Corrent' },
+  jump: { frames: JUMP_TIMING.length, label: 'Saltant' },
+  crouch: { frames: 7, label: 'Ajupida' },
+  dodge: { frames: 7, label: 'Esquivant' },
 };
 
 function makeGlowTexture() {
@@ -119,12 +123,13 @@ function makeLights(scene, glow) {
 function bindControls(canvas) {
   const keys = new Set();
   const captured = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown',
-    'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR']);
+    'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyC', 'KeyX']);
   const stick = document.querySelector('#stick');
   const thumb = document.querySelector('#thumb');
   const runButton = document.querySelector('#run');
+  const crouchButton = document.querySelector('#crouch');
   const control = {
-    axis: new THREE.Vector2(), keys, run: false, requestedJump: false, reset: false,
+    axis: new THREE.Vector2(), keys, run: false, crouch: false, requestedJump: false, requestedDodge: false, reset: false,
     dragX: 0, dragY: 0, zoom: 0,
   };
 
@@ -134,17 +139,23 @@ function bindControls(canvas) {
     event.preventDefault();
     keys.add(event.code);
     if (!event.repeat && event.code === 'Space') control.requestedJump = true;
+    if (!event.repeat && event.code === 'KeyX') control.requestedDodge = true;
     if (!event.repeat && event.code === 'KeyR') control.reset = true;
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', () => {
     keys.clear();
     control.axis.set(0, 0);
-    control.requestedJump = false;
+    control.requestedJump = control.requestedDodge = false;
     thumb.style.transform = '';
   });
   document.querySelector('#reset').addEventListener('click', () => { control.reset = true; });
   document.querySelector('#jump').addEventListener('click', () => { control.requestedJump = true; });
+  document.querySelector('#dodge').addEventListener('click', () => { control.requestedDodge = true; });
+  crouchButton.addEventListener('click', () => {
+    control.crouch = !control.crouch;
+    crouchButton.setAttribute('aria-pressed', String(control.crouch));
+  });
   runButton.addEventListener('click', () => {
     control.run = !control.run;
     runButton.setAttribute('aria-pressed', String(control.run));
@@ -214,12 +225,12 @@ export async function start() {
   makeRoom(scene, glow);
   const lights = makeLights(scene, glow);
   const loader = new THREE.TextureLoader();
-  const atlases = Object.fromEntries(await Promise.all(Object.keys(CLIPS).map(async name => {
-    const texture = await loader.loadAsync(`./assets/${name}-manga.png?v=2`);
+  const atlases = Object.fromEntries(await Promise.all(Object.entries(CLIPS).map(async ([name, clip]) => {
+    const texture = await loader.loadAsync(`./assets/${name}-motion.png`);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.magFilter = texture.minFilter = THREE.NearestFilter;
     texture.generateMipmaps = false;
-    texture.repeat.set(1 / DIRECTIONS, 1 / FRAMES);
+    texture.repeat.set(1 / DIRECTIONS, 1 / clip.frames);
     return [name, texture];
   })));
 
@@ -242,6 +253,8 @@ export async function start() {
   const target = new THREE.Vector3();
   let angle = .18, tilt = .24, distance = 6.15, heading = 0;
   let previous = performance.now(), clock = 0, phase = 0, jumpTime = null, currentClip = 'idle';
+  let dodgeTime = null;
+  let crouchPhase = 0;
   const lowMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function resize() {
@@ -270,24 +283,52 @@ export async function start() {
       has('KeyS', 'ArrowDown') - has('KeyW', 'ArrowUp') + input.axis.y).clampLength(0, 1);
     const moving = motion.lengthSq() > .018;
     const running = Boolean(has('ShiftLeft', 'ShiftRight') || input.run);
-    if (moving) {
-      const dx = Math.cos(angle) * motion.x + Math.sin(angle) * motion.y;
-      const dz = -Math.sin(angle) * motion.x + Math.cos(angle) * motion.y;
-      heading = Math.atan2(dx, dz);
-      const speed = running ? 5.55 : 2.3;
-      player.x = THREE.MathUtils.clamp(player.x + dx * speed * dt, -EDGE, EDGE);
-      player.z = THREE.MathUtils.clamp(player.z + dz * speed * dt, -EDGE, EDGE);
+    const wantsCrouch = input.crouch || input.keys.has('KeyC');
+    const dx = Math.cos(angle) * motion.x + Math.sin(angle) * motion.y;
+    const dz = -Math.sin(angle) * motion.x + Math.cos(angle) * motion.y;
+    const free = jumpTime === null && dodgeTime === null;
+
+    if (free && input.requestedJump) jumpTime = 0;
+    else if (free && input.requestedDodge) {
+      if (moving) heading = Math.atan2(dx, dz);
+      dodgeTime = 0;
     }
-    if (input.requestedJump && jumpTime === null) jumpTime = 0;
-    input.requestedJump = false;
+    input.requestedJump = input.requestedDodge = false;
+
     if (jumpTime !== null) {
       jumpTime += dt;
       const airborne = Math.max(0, jumpTime - JUMP_PREP);
       player.y = Math.max(0, JUMP_SPEED * airborne - GRAVITY * airborne ** 2 / 2);
       if (jumpTime >= JUMP_END) jumpTime = null;
     }
+    if (jumpTime !== null || dodgeTime !== null) crouchPhase = 0;
+    else {
+      const delta = CROUCH_FPS * dt * (wantsCrouch ? 1 : -1);
+      crouchPhase = THREE.MathUtils.clamp(crouchPhase + delta, 0, CLIPS.crouch.frames - 1);
+    }
 
-    const nextClip = jumpTime !== null ? 'jump' : moving ? (running ? 'run' : 'walk') : 'idle';
+    let vx = 0, vz = 0;
+    if (dodgeTime !== null) {
+      dodgeTime += dt;
+      const progress = Math.min(1, dodgeTime / DODGE_LENGTH);
+      const speed = 12 * Math.sin(progress * Math.PI) * (1 - progress * .45);
+      vx = Math.sin(heading) * speed;
+      vz = Math.cos(heading) * speed;
+      if (progress === 1) dodgeTime = null;
+    } else if (moving && crouchPhase === 0) {
+      heading = Math.atan2(dx, dz);
+      const speed = running ? 5.55 : 2.3;
+      vx = dx * speed;
+      vz = dz * speed;
+    }
+    player.x = THREE.MathUtils.clamp(player.x + vx * dt, -EDGE, EDGE);
+    player.z = THREE.MathUtils.clamp(player.z + vz * dt, -EDGE, EDGE);
+
+    let nextClip = 'idle';
+    if (jumpTime !== null) nextClip = 'jump';
+    else if (dodgeTime !== null) nextClip = 'dodge';
+    else if (crouchPhase > 0) nextClip = 'crouch';
+    else if (moving) nextClip = running ? 'run' : 'walk';
     if (nextClip !== currentClip) {
       phase = 0;
       currentClip = nextClip;
@@ -295,14 +336,13 @@ export async function start() {
       pose.textContent = CLIPS[currentClip].label;
     }
     const clip = CLIPS[currentClip];
-    phase += dt * clip.fps;
-    let frame = Math.floor(phase) % FRAMES;
-    if (jumpTime !== null) {
-      const progress = (jumpTime - JUMP_PREP) / AIR_TIME;
-      if (progress < 0) frame = 0;
-      else if (progress < .31) frame = 1;
-      else if (progress < .70) frame = 2;
-      else frame = 3;
+    let frame;
+    if (jumpTime !== null) frame = JUMP_TIMING.findLastIndex(time => jumpTime >= time);
+    else if (dodgeTime !== null) frame = Math.min(clip.frames - 1, Math.floor(dodgeTime / DODGE_LENGTH * clip.frames));
+    else if (currentClip === 'crouch') frame = Math.round(crouchPhase);
+    else {
+      phase = (phase + dt * clip.fps) % clip.frames;
+      frame = Math.floor(phase);
     }
 
     target.set(player.x, 1.03 + player.y * .32, player.z);
@@ -316,7 +356,7 @@ export async function start() {
     const view = Math.atan2(camera.position.x - player.x, camera.position.z - player.z);
     const facing = Math.round((heading - view) * DIRECTIONS / TAU);
     const direction = THREE.MathUtils.euclideanModulo(facing, DIRECTIONS);
-    character.material.map.offset.set(direction / DIRECTIONS, 1 - (frame + 1) / FRAMES);
+    character.material.map.offset.set(direction / DIRECTIONS, 1 - (frame + 1) / clip.frames);
     character.position.copy(player);
     shadow.position.set(player.x, .021, player.z);
     shadow.scale.setScalar(1 - player.y * .18);

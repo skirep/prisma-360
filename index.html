@@ -23,18 +23,20 @@
     <div id="status" role="status">Carregant l’escena…</div>
     <footer>
       <div class="readout"><span class="dot"></span><strong>NARA</strong><span id="pose">En repòs</span></div>
-      <div class="hints"><span><kbd>WASD</kbd> Mou-te</span><span><kbd>⇧</kbd> Corre</span><span><kbd>Espai</kbd> Salta</span><span>Arrossega per girar</span></div>
+      <div class="hints"><span><kbd>WASD</kbd> Mou-te</span><span><kbd>⇧</kbd> Corre</span><span><kbd>Espai</kbd> Salta</span><span><kbd>C</kbd> Ajup-te</span><span><kbd>X</kbd> Esquiva</span><span>Arrossega per girar</span></div>
     </footer>
     <div class="touch">
       <div id="stick" aria-label="Control analògic de moviment"><div id="thumb"></div></div>
       <div class="actions">
+        <button id="crouch" type="button" aria-pressed="false">Ajup-te</button>
+        <button id="dodge" type="button">Esquiva</button>
         <button id="run" type="button" aria-pressed="false">Corre</button>
         <button id="jump" type="button">Salta</button>
       </div>
     </div>
   </main>
   <script type="module">
-    import('./prisma-arcade.js').then(({ start }) => start()).catch(error => {
+    import('./prisma-motion.js').then(({ start }) => start()).catch(error => {
       console.error(error);
       document.querySelector('#status').textContent = 'No s’ha pogut obrir l’escena 3D. Recarrega la pàgina.';
     });

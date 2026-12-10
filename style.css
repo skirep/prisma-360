@@ -88,8 +88,8 @@ kbd { font: 700 11px ui-monospace, monospace; color: var(--aqua); }
     border: 1px solid #9defdfaa;
     pointer-events: none;
   }
-  .actions { display: flex; align-items: flex-end; gap: 8px; }
-  .actions button { width: 58px; height: 58px; border-radius: 50%; font-weight: 680; }
-  #jump { width: 70px; height: 70px; color: var(--aqua); border-color: #71f6dc99; }
-  #run[aria-pressed="true"] { background: #1c5f65; }
+  .actions { display: grid; grid-template-columns: repeat(2, 60px); gap: 8px; }
+  .actions button { width: 60px; height: 54px; border-radius: 18px; font-size: .79rem; font-weight: 680; }
+  #jump { color: var(--aqua); border-color: #71f6dc99; }
+  #run[aria-pressed="true"], #crouch[aria-pressed="true"] { background: #1c5f65; }
 }
