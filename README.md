@@ -8,6 +8,6 @@ Demo de Dejoco Arts. Nara és una protagonista adulta dibuixada en pixel art en 
 
 ## Desenvolupament
 
-Executa `python -m http.server 8000` i obre `http://localhost:8000`. La demo es publica directament des de l’arrel de `main` amb GitHub Pages. Three.js es carrega des de jsDelivr amb una versió fixada.
+Executa `python -m http.server 8000` i obre `http://localhost:8000`. La demo es publica directament des de l’arrel de `main` amb GitHub Pages. Three.js es carrega des de jsDelivr amb una versió fixada. En dispositius sense WebGL 2, l’escena conserva la projecció 3D i els controls amb un renderitzador Canvas.
 
 Els quatre PNG inclouen 8 fotogrames de repòs, 12 de caminar, 12 de córrer i 10 de salt per angle, amb un total de 672 fotogrames. Per regenerar-los amb Pillow, executa `python tools/draw_sprites.py`.

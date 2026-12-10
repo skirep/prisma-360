@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeCanvasRenderer } from './canvas-renderer.js';
 
 const TAU = Math.PI * 2;
 const DIRECTIONS = 16;
@@ -191,10 +192,16 @@ export async function start() {
   const canvas = document.querySelector('#scene');
   const pose = document.querySelector('#pose');
   const status = document.querySelector('#status');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setClearColor(0x0a1020);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  const context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+  const renderer = context
+    ? new THREE.WebGLRenderer({ canvas, context, antialias: true, powerPreference: 'high-performance' })
+    : makeCanvasRenderer(canvas);
+  if (context) {
+    renderer.setClearColor(0x0a1020);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+  }
+  canvas.dataset.renderer = context ? 'webgl' : 'canvas';
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x101a2d, .046);
@@ -234,7 +241,7 @@ export async function start() {
   const lowMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function resize() {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio?.(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
     camera.fov = canvas.clientWidth < 580 ? 49 : 42;
@@ -311,7 +318,7 @@ export async function start() {
       light.pool.position.copy(light.spot.target.position);
       light.pool.position.y = .017 + index * .001;
     }
-    renderer.render(scene, camera);
+    renderer.render(scene, camera, character, shadow, lights, direction, frame);
   }
 
   renderer.setAnimationLoop(update);
