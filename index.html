@@ -34,7 +34,7 @@
     </div>
   </main>
   <script type="module">
-    import('./prisma-manga.js').then(({ start }) => start()).catch(error => {
+    import('./prisma-arcade.js').then(({ start }) => start()).catch(error => {
       console.error(error);
       document.querySelector('#status').textContent = 'No s’ha pogut obrir l’escena 3D. Recarrega la pàgina.';
     });

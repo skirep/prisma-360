@@ -215,7 +215,7 @@ export async function start() {
   const lights = makeLights(scene, glow);
   const loader = new THREE.TextureLoader();
   const atlases = Object.fromEntries(await Promise.all(Object.keys(CLIPS).map(async name => {
-    const texture = await loader.loadAsync(`./assets/${name}-manga.png`);
+    const texture = await loader.loadAsync(`./assets/${name}-manga.png?v=2`);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.magFilter = texture.minFilter = THREE.NearestFilter;
     texture.generateMipmaps = false;
