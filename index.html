@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090e1b">
+  <title>Prisma 360 · Dejoco Arts</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js"}}
+  </script>
+</head>
+<body>
+  <main>
+    <canvas id="scene" aria-label="Sala tridimensional amb la Nara, una protagonista en pixel art"></canvas>
+    <header>
+      <div>
+        <p class="studio">DEJOCO ARTS</p>
+        <h1>PRISMA <span>360</span></h1>
+      </div>
+      <button id="reset" type="button" aria-label="Restableix la càmera" title="Restableix la càmera (R)">↻</button>
+    </header>
+    <div id="status" role="status">Carregant l’escena…</div>
+    <footer>
+      <div class="readout"><span class="dot"></span><strong>NARA</strong><span id="pose">En repòs</span></div>
+      <div class="hints"><span><kbd>WASD</kbd> Mou-te</span><span><kbd>⇧</kbd> Corre</span><span><kbd>Espai</kbd> Salta</span><span>Arrossega per girar</span></div>
+    </footer>
+    <div class="touch">
+      <div id="stick" aria-label="Control analògic de moviment"><div id="thumb"></div></div>
+      <div class="actions">
+        <button id="run" type="button" aria-pressed="false">Corre</button>
+        <button id="jump" type="button">Salta</button>
+      </div>
+    </div>
+  </main>
+  <script type="module">
+    import('./scene.js').then(({ start }) => start()).catch(error => {
+      console.error(error);
+      document.querySelector('#status').textContent = 'No s’ha pogut obrir l’escena 3D. Recarrega la pàgina i comprova que el navegador admeti WebGL 2.';
+    });
+  </script>
+</body>
+</html>
