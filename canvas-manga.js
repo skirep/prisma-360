@@ -106,7 +106,7 @@ export function makeCanvasRenderer(canvas) {
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
     },
-    render(_scene, camera, character, shadow, lights, direction, frame) {
+    render(_scene, camera, character, shadow, lights) {
       camera.updateMatrixWorld();
       const zoom = canvas.height / (2 * Math.tan(camera.fov * Math.PI / 360));
       drawRoom(camera, zoom);
@@ -120,13 +120,17 @@ export function makeCanvasRenderer(canvas) {
           shadow.material.opacity > .65 ? '#03061528' : '#03061514', camera, zoom);
       }
       ctx.restore();
-      const image = character.material.map.image;
+      const { image, offset, repeat } = character.material.map;
       const anchor = point.copy(character.position).applyMatrix4(camera.matrixWorldInverse).toArray();
       const [x, y] = project(anchor, zoom);
       const width = character.scale.x * zoom / -anchor[2];
       const height = character.scale.y * zoom / -anchor[2];
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(image, 96 * direction, 144 * frame, 96, 144,
+      const sx = Math.round(offset.x * image.width);
+      const sy = Math.round((1 - offset.y - repeat.y) * image.height);
+      const sw = Math.round(repeat.x * image.width);
+      const sh = Math.round(repeat.y * image.height);
+      ctx.drawImage(image, sx, sy, sw, sh,
         x - width / 2, y - height * (1 - character.center.y), width, height);
     },
     setAnimationLoop(update) {

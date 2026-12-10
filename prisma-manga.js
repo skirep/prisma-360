@@ -1,17 +1,21 @@
 import * as THREE from 'three';
-import { makeCanvasRenderer } from './canvas-renderer.js';
+import { makeCanvasRenderer } from './canvas-manga.js';
 
 const TAU = Math.PI * 2;
-const DIRECTIONS = 16;
+const DIRECTIONS = 8;
+const FRAMES = 4;
 const HALF_ROOM = 15;
 const EDGE = HALF_ROOM - 1.65;
 const GRAVITY = 19;
 const JUMP_SPEED = 6.8;
+const JUMP_PREP = .085;
+const AIR_TIME = 2 * JUMP_SPEED / GRAVITY;
+const JUMP_END = JUMP_PREP + AIR_TIME + .09;
 const CLIPS = {
-  idle: { frames: 8, fps: 7, label: 'En repòs' },
-  walk: { frames: 12, fps: 14, label: 'Caminant' },
-  run: { frames: 12, fps: 22, label: 'Corrent' },
-  jump: { frames: 10, fps: 0, label: 'Saltant' },
+  idle: { fps: 4, label: 'En repòs' },
+  walk: { fps: 8, label: 'Caminant' },
+  run: { fps: 12, label: 'Corrent' },
+  jump: { fps: 0, label: 'Saltant' },
 };
 
 function makeGlowTexture() {
@@ -210,20 +214,20 @@ export async function start() {
   makeRoom(scene, glow);
   const lights = makeLights(scene, glow);
   const loader = new THREE.TextureLoader();
-  const atlases = Object.fromEntries(await Promise.all(Object.entries(CLIPS).map(async ([name, clip]) => {
-    const texture = await loader.loadAsync(`./assets/${name}.png`);
+  const atlases = Object.fromEntries(await Promise.all(Object.keys(CLIPS).map(async name => {
+    const texture = await loader.loadAsync(`./assets/${name}-manga.png`);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.magFilter = texture.minFilter = THREE.NearestFilter;
     texture.generateMipmaps = false;
-    texture.repeat.set(1 / DIRECTIONS, 1 / clip.frames);
+    texture.repeat.set(1 / DIRECTIONS, 1 / FRAMES);
     return [name, texture];
   })));
 
   const character = new THREE.Sprite(new THREE.SpriteMaterial({
     map: atlases.idle, transparent: true, alphaTest: .5, toneMapped: false,
   }));
-  character.center.set(.5, 12 / 144);
-  character.scale.set(1.86, 2.79, 1);
+  character.center.set(.5, 14 / 192);
+  character.scale.set(2.40, 2.88, 1);
   scene.add(character);
 
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 1.62),
@@ -236,8 +240,8 @@ export async function start() {
   const motion = new THREE.Vector2();
   const focus = new THREE.Vector3(0, 1.03, 0);
   const target = new THREE.Vector3();
-  let angle = .18, tilt = .24, distance = 6.55, heading = 0, vertical = 0;
-  let previous = performance.now(), clock = 0, phase = 0, jumpTime = 0, currentClip = 'idle';
+  let angle = .18, tilt = .24, distance = 6.15, heading = 0;
+  let previous = performance.now(), clock = 0, phase = 0, jumpTime = null, currentClip = 'idle';
   const lowMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function resize() {
@@ -256,7 +260,7 @@ export async function start() {
     const dt = Math.min((now - previous) / 1000, .04);
     previous = now;
     clock += dt;
-    if (input.reset) { angle = .18; tilt = .24; distance = 6.55; input.reset = false; }
+    if (input.reset) { angle = .18; tilt = .24; distance = 6.15; input.reset = false; }
     angle += input.dragX * -.008 + (has('KeyE') - has('KeyQ')) * dt * 1.9;
     tilt = THREE.MathUtils.clamp(tilt + input.dragY * .006, .09, .66);
     distance = THREE.MathUtils.clamp(distance + input.zoom * .004, 3.85, 10.5);
@@ -274,15 +278,16 @@ export async function start() {
       player.x = THREE.MathUtils.clamp(player.x + dx * speed * dt, -EDGE, EDGE);
       player.z = THREE.MathUtils.clamp(player.z + dz * speed * dt, -EDGE, EDGE);
     }
-    if (input.requestedJump && player.y === 0) { vertical = JUMP_SPEED; jumpTime = 0; }
+    if (input.requestedJump && jumpTime === null) jumpTime = 0;
     input.requestedJump = false;
-    if (player.y > 0 || vertical > 0) {
+    if (jumpTime !== null) {
       jumpTime += dt;
-      player.y = Math.max(0, JUMP_SPEED * jumpTime - GRAVITY * jumpTime ** 2 / 2);
-      vertical = player.y > 0 ? JUMP_SPEED - GRAVITY * jumpTime : 0;
+      const airborne = Math.max(0, jumpTime - JUMP_PREP);
+      player.y = Math.max(0, JUMP_SPEED * airborne - GRAVITY * airborne ** 2 / 2);
+      if (jumpTime >= JUMP_END) jumpTime = null;
     }
 
-    const nextClip = player.y > 0 ? 'jump' : moving ? (running ? 'run' : 'walk') : 'idle';
+    const nextClip = jumpTime !== null ? 'jump' : moving ? (running ? 'run' : 'walk') : 'idle';
     if (nextClip !== currentClip) {
       phase = 0;
       currentClip = nextClip;
@@ -291,9 +296,14 @@ export async function start() {
     }
     const clip = CLIPS[currentClip];
     phase += dt * clip.fps;
-    const frame = currentClip === 'jump'
-      ? Math.min(clip.frames - 1, Math.floor(jumpTime * GRAVITY / (2 * JUMP_SPEED) * clip.frames))
-      : Math.floor(phase) % clip.frames;
+    let frame = Math.floor(phase) % FRAMES;
+    if (jumpTime !== null) {
+      const progress = (jumpTime - JUMP_PREP) / AIR_TIME;
+      if (progress < 0) frame = 0;
+      else if (progress < .31) frame = 1;
+      else if (progress < .70) frame = 2;
+      else frame = 3;
+    }
 
     target.set(player.x, 1.03 + player.y * .32, player.z);
     focus.lerp(target, 1 - Math.exp(-dt * 12));
@@ -306,7 +316,7 @@ export async function start() {
     const view = Math.atan2(camera.position.x - player.x, camera.position.z - player.z);
     const facing = Math.round((heading - view) * DIRECTIONS / TAU);
     const direction = THREE.MathUtils.euclideanModulo(facing, DIRECTIONS);
-    character.material.map.offset.set(direction / DIRECTIONS, 1 - (frame + 1) / clip.frames);
+    character.material.map.offset.set(direction / DIRECTIONS, 1 - (frame + 1) / FRAMES);
     character.position.copy(player);
     shadow.position.set(player.x, .021, player.z);
     shadow.scale.setScalar(1 - player.y * .18);
@@ -318,7 +328,7 @@ export async function start() {
       light.pool.position.copy(light.spot.target.position);
       light.pool.position.y = .017 + index * .001;
     }
-    renderer.render(scene, camera, character, shadow, lights, direction, frame);
+    renderer.render(scene, camera, character, shadow, lights);
   }
 
   renderer.setAnimationLoop(update);
