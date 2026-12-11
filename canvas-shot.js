@@ -106,11 +106,11 @@ export function makeCanvasRenderer(canvas) {
       if (position[2] >= -near || (position[2] < playerDepth) !== behind) continue;
       const [x,y] = project(position, zoom);
       const size = shot.light.scale.x * zoom / -position[2];
-      if (shot.impact === null) {
+      if (shot.impact === null && shot.trail > 0) {
         const p = shot.node.position;
         const d = shot.direction;
         ctx.lineWidth = Math.max(1, size * .12);
-        shape([[p.x-d.x*.74,p.y,p.z-d.z*.74],p.toArray()], camera, zoom, shot.color);
+        shape([[p.x-d.x*shot.trail,p.y,p.z-d.z*shot.trail],p.toArray()], camera, zoom, shot.color);
         ctx.lineWidth = 1;
       }
       const halo = ctx.createRadialGradient(x, y, 0, x, y, size / 2);

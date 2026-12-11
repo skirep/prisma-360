@@ -29,4 +29,4 @@ Executa `python -m http.server 8000` i obre `http://localhost:8000`. La demo es 
 
 Tria **Nara** o **Kael** des del selector de la capçalera. Tots dos poden caminar, córrer, saltar, ajupir-se i esquivar. El cicle de caminar té vuit poses de cos sencer per angle i el seu avanç depèn del desplaçament del personatge.
 
-Prem o mantén **F** per disparar projectils d’energia en la direcció de la mirada. En una pantalla tàctil, fes servir **Dispara**. Els projectils s’aturen a les parets amb un flaix. La Nara dispara en turquesa i en Kael, en ambre.
+Prem o mantén **F** per disparar projectils d’energia en la direcció de la mirada. El personatge planta els peus un instant i el projectil surt de l’emissor amb els braços estesos. Si dispares durant un salt o una esquiva, el tret surt quan tornes a estar dret. En una pantalla tàctil, fes servir **Dispara**. Els projectils s’aturen a les parets amb un flaix. La Nara dispara en turquesa i en Kael, en ambre.

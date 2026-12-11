@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { makeCanvasRenderer } from './canvas-duo.js';
-import { makeEnergy } from './energy.js';
+import { makeCanvasRenderer } from './canvas-shot.js';
+import { getMuzzlePosition, makeEnergy } from './energy-shot.js';
 
 const TAU = Math.PI * 2;
 const DIRECTIONS = 8;
@@ -13,7 +13,9 @@ const AIR_TIME = 2 * JUMP_SPEED / GRAVITY;
 const JUMP_END = JUMP_PREP + AIR_TIME + .09;
 const DODGE_LENGTH = .44;
 const FIRE_DELAY = .235;
-const FIRE_POSE = .16;
+const FIRE_RELEASE = .04;
+const FIRE_RECOIL = .115;
+const FIRE_END = .18;
 const JUMP_TIMING = [0, .03, .06, .084, .103, .137, .178, .225, .272, .356, .428, .52, .62, .75, .80];
 const CLIPS = {
   idle: { frames: 8, fps: 8, label: 'En repòs' },
@@ -26,11 +28,11 @@ const CLIPS = {
 };
 const PLAYERS = {
   nara: {
-    name: 'Nara', height: 1.59,
+    name: 'Nara',
     files: { walk: 'nara-walk', fire: 'nara-fire' },
   },
   kael: {
-    name: 'Kael', height: 1.65,
+    name: 'Kael',
     files: Object.fromEntries(Object.keys(CLIPS).map(clip => [clip, 'kael-' + clip])),
     frames: { idle: 4, run: 8, jump: 7, crouch: 5, dodge: 5 },
   },
@@ -293,7 +295,7 @@ export async function start() {
   let angle = .18, tilt = .24, distance = 6.15, heading = 0;
   let previous = performance.now(), clock = 0, phase = 0, jumpTime = null, currentClip = 'idle';
   let dodgeTime = null;
-  let crouchPhase = 0, cooldown = 0, firePose = 0;
+  let crouchPhase = 0, cooldown = 0, fireTime = null;
   const selector = document.querySelector('#character');
   const actor = document.querySelector('#actor');
   let selection = 0;
@@ -319,7 +321,8 @@ export async function start() {
       currentClip = 'idle';
       character.material.map = atlases.idle.texture;
       pose.textContent = atlases.idle.label;
-      phase = firePose = 0;
+      phase = 0;
+      fireTime = null;
       status.hidden = true;
       if (document.activeElement === selector) canvas.focus({ preventScroll: true });
     } catch (error) {
@@ -348,7 +351,12 @@ export async function start() {
     previous = now;
     clock += dt;
     cooldown = Math.max(0, cooldown - dt);
-    firePose = Math.max(0, firePose - dt);
+    let releaseShot = false;
+    if (fireTime !== null) {
+      releaseShot = fireTime < FIRE_RELEASE && fireTime + dt >= FIRE_RELEASE;
+      fireTime += dt;
+      if (fireTime >= FIRE_END) fireTime = null;
+    }
     if (input.reset) { angle = .18; tilt = .24; distance = 6.15; input.reset = false; }
     angle += input.dragX * -.008 + (has('KeyE') - has('KeyQ')) * dt * 1.9;
     tilt = THREE.MathUtils.clamp(tilt + input.dragY * .006, .09, .66);
@@ -362,14 +370,15 @@ export async function start() {
     const wantsCrouch = input.crouch || input.keys.has('KeyC');
     const dx = Math.cos(angle) * motion.x + Math.sin(angle) * motion.y;
     const dz = -Math.sin(angle) * motion.x + Math.cos(angle) * motion.y;
-    const free = jumpTime === null && dodgeTime === null;
+    const free = jumpTime === null && dodgeTime === null && fireTime === null;
+    const wantsFire = input.requestedFire || input.fireHeld || input.keys.has('KeyF');
 
     if (free && input.requestedJump) jumpTime = 0;
     else if (free && input.requestedDodge) {
       if (moving) heading = Math.atan2(dx, dz);
       dodgeTime = 0;
     }
-    input.requestedJump = input.requestedDodge = false;
+    if (fireTime === null) input.requestedJump = input.requestedDodge = false;
 
     if (jumpTime !== null) {
       jumpTime += dt;
@@ -379,8 +388,17 @@ export async function start() {
     }
     if (jumpTime !== null || dodgeTime !== null) crouchPhase = 0;
     else {
-      const delta = dt * 3.2 * (wantsCrouch ? 1 : -1);
+      const stayLow = wantsCrouch && fireTime === null && !wantsFire;
+      const delta = dt * 3.2 * (stayLow ? 1 : -1);
       crouchPhase = THREE.MathUtils.clamp(crouchPhase + delta, 0, 1);
+    }
+
+    if (wantsFire && fireTime === null && cooldown === 0 &&
+        jumpTime === null && dodgeTime === null && crouchPhase === 0) {
+      if (moving) heading = Math.atan2(dx, dz);
+      fireTime = 0;
+      cooldown = FIRE_DELAY;
+      input.requestedFire = false;
     }
 
     let vx = 0, vz = 0;
@@ -391,7 +409,7 @@ export async function start() {
       vx = Math.sin(heading) * speed;
       vz = Math.cos(heading) * speed;
       if (progress === 1) dodgeTime = null;
-    } else if (moving && crouchPhase === 0) {
+    } else if (moving && crouchPhase === 0 && fireTime === null) {
       heading = Math.atan2(dx, dz);
       const speed = running ? 5.55 : 2.3;
       vx = dx * speed;
@@ -402,19 +420,11 @@ export async function start() {
     player.z = THREE.MathUtils.clamp(player.z + vz * dt, -EDGE, EDGE);
 
     const steps = Math.hypot(player.x - x, player.z - z);
-    const wantsFire = input.requestedFire || input.fireHeld || input.keys.has('KeyF');
-    if (wantsFire && cooldown === 0 && dodgeTime === null) {
-      energy.fire(activePlayer, player, heading, PLAYERS[activePlayer].height - crouchPhase * .51);
-      cooldown = FIRE_DELAY;
-      firePose = FIRE_POSE;
-      input.requestedFire = false;
-    }
-
     let nextClip = 'idle';
     if (jumpTime !== null) nextClip = 'jump';
     else if (dodgeTime !== null) nextClip = 'dodge';
     else if (crouchPhase > 0) nextClip = 'crouch';
-    else if (firePose > 0 && steps <= .001) nextClip = 'fire';
+    else if (fireTime !== null) nextClip = 'fire';
     else if (steps > .001) nextClip = running ? 'run' : 'walk';
     if (nextClip !== currentClip) {
       phase = 0;
@@ -430,7 +440,7 @@ export async function start() {
     }
     else if (dodgeTime !== null) frame = Math.min(clip.frames - 1, Math.floor(dodgeTime / DODGE_LENGTH * clip.frames));
     else if (currentClip === 'crouch') frame = Math.round(crouchPhase * (clip.frames - 1));
-    else if (currentClip === 'fire') frame = Number(firePose < FIRE_POSE * .54);
+    else if (currentClip === 'fire') frame = Number(fireTime < FIRE_RELEASE || fireTime >= FIRE_RECOIL);
     else if (currentClip === 'walk') {
       phase = (phase + steps * clip.frames / 1.85) % clip.frames;
       frame = Math.floor(phase);
@@ -464,6 +474,7 @@ export async function start() {
       light.pool.position.y = .017 + index * .001;
     }
     energy.update(dt);
+    if (releaseShot) energy.fire(activePlayer, getMuzzlePosition(activePlayer, character, camera, direction), heading);
     renderer.render(scene, camera, character, shadow, lights, energy.effects);
   }
 
