@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import { makeCanvasRenderer } from './canvas-shot.js';
-import { getMuzzlePosition, makeEnergy } from './energy-shot.js';
+import { makeCanvasRenderer } from './canvas-maze.js';
+import { getMuzzlePosition, makeEnergy } from './energy-maze.js';
 
+import { START, EXIT, moveInMaze, traceWalls } from './maze.js';
+import { makeMazeScene } from './maze-scene.js';
+
+const ZOOM_MIN = 3.15;
+const ZOOM_MAX = 16.4;
+const ZOOM_DEFAULT = 6.4;
 const TAU = Math.PI * 2;
 const DIRECTIONS = 8;
-const HALF_ROOM = 15;
-const EDGE = HALF_ROOM - 1.65;
 const GRAVITY = 19;
 const JUMP_SPEED = 6.8;
 const JUMP_PREP = .085;
@@ -51,73 +55,6 @@ function makeGlowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-function makeRoom(scene, glow) {
-  function box(w, h, d, x, y, z, material) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    mesh.position.set(x, y, z);
-    scene.add(mesh);
-    return mesh;
-  }
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(30, 30),
-    new THREE.MeshStandardMaterial({ color: 0x253550, roughness: .48, metalness: .35 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
-
-  const grid = new THREE.GridHelper(30, 30, 0x3f687c, 0x233d57);
-  grid.position.y = .008;
-  grid.material.opacity = .62;
-  grid.material.transparent = true;
-  scene.add(grid);
-
-  const wall = new THREE.MeshStandardMaterial({ color: 0x202c40, roughness: .7 });
-  const panels = new THREE.MeshStandardMaterial({ color: 0x344964, roughness: .53 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x0b1626 });
-  const colors = [0x6cebe1, 0x9ca6ff, 0xcb91ff, 0x6cebe1];
-  for (let side = 0; side < 4; side++) {
-    const group = new THREE.Group();
-    group.rotation.y = side * Math.PI / 2;
-    scene.add(group);
-    const add = (...args) => group.add(box(...args));
-    add(30, 7, .4, 0, 3.5, -15.2, wall);
-    add(30, .15, .16, 0, .13, -14.91, trim);
-    add(30, .45, .16, 0, 5.7, -14.91, trim);
-
-    const accent = new THREE.MeshBasicMaterial({ color: colors[side] });
-    for (let x = -12; x <= 12; x += 4) {
-      add(3.87, 4.65, .05, x, 2.8, -14.97, panels);
-      add(.022, 4.55, .08, x - 1.9, 2.8, -14.9, trim);
-      add(2.48, .034, .065, x, .27, -14.87, accent);
-      if (x % 8 === 0) {
-        add(.045, 2.45, .065, x+1.6, 3.17, -14.87, accent);
-        const halo = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.5, 6),
-          new THREE.MeshBasicMaterial({ map: glow, color: colors[side], transparent: true,
-            opacity: .20, blending: THREE.AdditiveBlending, depthWrite: false }),
-        );
-        halo.position.set(x+1.6, 3.17, -14.8);
-        group.add(halo);
-      }
-    }
-  }
-
-  const ringMaterial = new THREE.MeshBasicMaterial({ color: 0x517b8b, transparent: true, opacity: .35, side: THREE.DoubleSide });
-  for (const [radius, thickness] of [[4.5, .024], [4.67, .012], [1.32, .018]]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(radius, radius + thickness, 120), ringMaterial);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = .012;
-    scene.add(ring);
-  }
-  for (const x of [-1, 1]) {
-    for (const z of [-1, 1]) {
-      box(.65, .008, .035, x * 5, .014, z * 5, ringMaterial);
-      box(.035, .008, .65, x * 5, .014, z * 5, ringMaterial);
-    }
-  }
-}
-
 function makeLights(scene, glow) {
   const colors = [0x47e6f4, 0x9d67ff, 0xff9b79];
   scene.add(new THREE.HemisphereLight(0xb5dcff, 0x2a233c, 1.82));
@@ -139,7 +76,7 @@ function makeLights(scene, glow) {
 function bindControls(canvas) {
   const keys = new Set();
   const captured = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown',
-    'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyC', 'KeyX', 'KeyF']);
+    'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyC', 'KeyX', 'KeyF', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract']);
   const stick = document.querySelector('#stick');
   const thumb = document.querySelector('#thumb');
   const runButton = document.querySelector('#run');
@@ -155,6 +92,8 @@ function bindControls(canvas) {
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     keys.add(event.code);
+    if (event.code === 'Equal' || event.code === 'NumpadAdd') control.zoom -= 140;
+    if (event.code === 'Minus' || event.code === 'NumpadSubtract') control.zoom += 140;
     if (!event.repeat && event.code === 'Space') control.requestedJump = true;
     if (!event.repeat && event.code === 'KeyF') control.requestedFire = true;
     if (!event.repeat && event.code === 'KeyX') control.requestedDodge = true;
@@ -168,6 +107,8 @@ function bindControls(canvas) {
     thumb.style.transform = '';
   });
   document.querySelector('#reset').addEventListener('click', () => { control.reset = true; });
+  document.querySelector('#zoom-in').addEventListener('click', () => { control.zoom -= 180; });
+  document.querySelector('#zoom-out').addEventListener('click', () => { control.zoom += 180; });
   document.querySelector('#jump').addEventListener('click', () => { control.requestedJump = true; });
   document.querySelector('#dodge').addEventListener('click', () => { control.requestedDodge = true; });
   const fireButton = document.querySelector('#fire');
@@ -208,22 +149,28 @@ function bindControls(canvas) {
     thumb.style.transform = '';
   });
 
-  let drag = null;
+  const pointers = new Map();
   canvas.addEventListener('pointerdown', event => {
-    if (drag || event.button !== 0) return;
+    if (event.button !== 0 || pointers.size >= 2 || (pointers.size && event.pointerType !== 'touch')) return;
     canvas.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   });
   canvas.addEventListener('pointermove', event => {
-    if (drag?.id !== event.pointerId) return;
-    control.dragX += event.clientX - drag.x;
-    control.dragY += event.clientY - drag.y;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer) return;
+    if (pointers.size === 1) {
+      control.dragX += event.clientX - pointer.x;
+      control.dragY += event.clientY - pointer.y;
+    } else {
+      const other = [...pointers.values()].find(value => value !== pointer);
+      const oldGap = Math.hypot(other.x - pointer.x, other.y - pointer.y);
+      const newGap = Math.hypot(other.x - event.clientX, other.y - event.clientY);
+      control.zoom += (oldGap - newGap) * 2.1;
+    }
+    pointer.x = event.clientX;
+    pointer.y = event.clientY;
   });
-  canvas.addEventListener('lostpointercapture', event => {
-    if (drag?.id === event.pointerId) drag = null;
-  });
+  canvas.addEventListener('lostpointercapture', event => pointers.delete(event.pointerId));
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
     control.zoom += event.deltaY * (event.deltaMode === 1 ? 14 : 1);
@@ -250,7 +197,7 @@ export async function start() {
   scene.fog = new THREE.FogExp2(0x101a2d, .046);
   const camera = new THREE.PerspectiveCamera(42, 1, .06, 75);
   const glow = makeGlowTexture();
-  makeRoom(scene, glow);
+  makeMazeScene(scene);
   const lights = makeLights(scene, glow);
   const loader = new THREE.TextureLoader();
   const bank = new Map();
@@ -273,7 +220,7 @@ export async function start() {
   }
   let activePlayer = 'nara';
   let atlases = await loadPlayer(activePlayer);
-  const energy = makeEnergy(scene, glow, HALF_ROOM - .05);
+  const energy = makeEnergy(scene, glow);
 
   const character = new THREE.Sprite(new THREE.SpriteMaterial({
     map: atlases.idle.texture, transparent: true, alphaTest: .5, toneMapped: false,
@@ -288,11 +235,13 @@ export async function start() {
   scene.add(shadow);
 
   const input = bindControls(canvas);
-  const player = new THREE.Vector3();
+  const player = new THREE.Vector3(START.x, 0, START.z);
   const motion = new THREE.Vector2();
-  const focus = new THREE.Vector3(0, 1.03, 0);
-  const target = new THREE.Vector3();
-  let angle = .18, tilt = .24, distance = 6.15, heading = 0;
+  const focus = new THREE.Vector3(START.x, 1.17, START.z);
+  const orbitRay = new THREE.Vector3();
+  const goal = document.querySelector('#goal');
+  let reachedExit = false;
+  let angle = .18, tilt = .47, distance = ZOOM_DEFAULT, heading = 0;
   let previous = performance.now(), clock = 0, phase = 0, jumpTime = null, currentClip = 'idle';
   let dodgeTime = null;
   let crouchPhase = 0, cooldown = 0, fireTime = null;
@@ -316,7 +265,7 @@ export async function start() {
       atlases = loaded;
       activePlayer = id;
       actor.textContent = PLAYERS[id].name;
-      canvas.setAttribute('aria-label', `Sala tridimensional amb ${PLAYERS[id].name} en pixel art`);
+      canvas.setAttribute('aria-label', `Laberint tridimensional amb ${PLAYERS[id].name} en pixel art`);
       document.documentElement.dataset.character = id;
       currentClip = 'idle';
       character.material.map = atlases.idle.texture;
@@ -357,10 +306,10 @@ export async function start() {
       fireTime += dt;
       if (fireTime >= FIRE_END) fireTime = null;
     }
-    if (input.reset) { angle = .18; tilt = .24; distance = 6.15; input.reset = false; }
+    if (input.reset) { angle = .18; tilt = .47; distance = ZOOM_DEFAULT; input.reset = false; }
     angle += input.dragX * -.008 + (has('KeyE') - has('KeyQ')) * dt * 1.9;
-    tilt = THREE.MathUtils.clamp(tilt + input.dragY * .006, .09, .66);
-    distance = THREE.MathUtils.clamp(distance + input.zoom * .004, 3.85, 10.5);
+    tilt = THREE.MathUtils.clamp(tilt + input.dragY * .006, .18, 1.22);
+    distance = THREE.MathUtils.clamp(distance + input.zoom * .006, ZOOM_MIN, ZOOM_MAX);
     input.dragX = input.dragY = input.zoom = 0;
 
     motion.set(has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + input.axis.x,
@@ -416,8 +365,12 @@ export async function start() {
       vz = dz * speed;
     }
     const x = player.x, z = player.z;
-    player.x = THREE.MathUtils.clamp(player.x + vx * dt, -EDGE, EDGE);
-    player.z = THREE.MathUtils.clamp(player.z + vz * dt, -EDGE, EDGE);
+    moveInMaze(player, vx * dt, vz * dt);
+    if (!reachedExit && Math.hypot(player.x - EXIT.x, player.z - EXIT.z) < 1.08) {
+      reachedExit = true;
+      goal.textContent = 'Sortida trobada';
+      goal.classList.add('reached');
+    }
 
     const steps = Math.hypot(player.x - x, player.z - z);
     let nextClip = 'idle';
@@ -450,13 +403,18 @@ export async function start() {
       frame = Math.floor(phase);
     }
 
-    target.set(player.x, 1.03 + player.y * .32, player.z);
-    focus.lerp(target, 1 - Math.exp(-dt * 12));
-    const orbitX = Math.sin(angle) * Math.cos(tilt);
-    const orbitZ = Math.cos(angle) * Math.cos(tilt);
-    const roomDistance = (position, ray) => ray === 0 ? Infinity : (Math.sign(ray) * (HALF_ROOM - .45) - position) / ray;
-    const orbit = Math.min(distance, roomDistance(focus.x, orbitX), roomDistance(focus.z, orbitZ));
-    camera.position.set(focus.x + orbit * orbitX, focus.y + orbit * Math.sin(tilt), focus.z + orbit * orbitZ);
+    focus.set(player.x, THREE.MathUtils.lerp(focus.y, 1.17 + player.y * .32, 1 - Math.exp(-dt * 12)), player.z);
+    const wide = .18 + (distance - ZOOM_MIN) * .060;
+    let pitch = Math.max(tilt, wide);
+    let orbit;
+    // Look over nearby walls if there is less room behind the player than the chosen zoom needs.
+    for (;;) {
+      orbitRay.set(Math.sin(angle) * Math.cos(pitch), Math.sin(pitch), Math.cos(angle) * Math.cos(pitch));
+      orbit = traceWalls(focus, orbitRay, distance, .23);
+      if (orbit >= Math.min(distance, 3.0) || pitch >= 1.23) break;
+      pitch = Math.min(1.23, pitch + .15);
+    }
+    camera.position.copy(focus).addScaledVector(orbitRay, orbit);
     camera.lookAt(focus);
     const view = Math.atan2(camera.position.x - player.x, camera.position.z - player.z);
     const facing = Math.round((heading - view) * DIRECTIONS / TAU);
@@ -474,7 +432,7 @@ export async function start() {
       light.pool.position.y = .017 + index * .001;
     }
     energy.update(dt);
-    if (releaseShot) energy.fire(activePlayer, getMuzzlePosition(activePlayer, character, camera, direction), heading);
+    if (releaseShot) energy.fire(activePlayer, getMuzzlePosition(activePlayer, character, camera, direction), player, heading);
     renderer.render(scene, camera, character, shadow, lights, energy.effects);
   }
 

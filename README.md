@@ -1,11 +1,13 @@
 # Prisma 360
 
-Demo de Dejoco Arts. Nara és una protagonista adulta dibuixada en pixel art en una sala 3D buida amb focus dinàmics i vuit angles de visió. La càmera gira al seu voltant i cada canvi de vista selecciona un fotograma sencer del PNG corresponent.
+Demo de Dejoco Arts. Nara és una protagonista adulta dibuixada en pixel art en un laberint 3D amb parets il·luminades i vuit angles de visió. La càmera gira al seu voltant i cada canvi de vista selecciona un fotograma sencer del PNG corresponent.
 
 - **WASD o fletxes** per moure’t en relació amb la càmera. **Majúscules** per córrer i **Espai** per saltar.
 - Mantén premuda **C** per ajupir-te. Prem **X** per esquivar en la direcció del moviment o, si estàs quiet, en la direcció de la mirada.
-- **Arrossega** l’escena o fes servir **Q / E** per girar la càmera. **R** la restableix.
+- **Arrossega** l’escena o fes servir **Q / E** per girar la càmera. Acosta-la o allunya-la amb la roda del ratolí, les tecles **+ / −**, els botons **+ / −** o amb una pinça de dos dits. **R** la restableix.
 - En una pantalla tàctil, fes servir el joystick i els botons **Corre**, **Salta**, **Ajup-te** i **Esquiva**. El botó **Ajup-te** activa i desactiva la postura.
+
+El laberint té 7 × 7 cel·les i un recorregut fins al cercle daurat de sortida. Els personatges i els projectils xoquen amb les parets interiors.
 
 ## Animacions
 

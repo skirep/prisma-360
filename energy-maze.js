@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { traceWalls } from './maze.js';
 
 const COLORS = { nara: '#65fadd', kael: '#ffb65d' };
 const SPEED = 22;
@@ -23,7 +24,7 @@ export function getMuzzlePosition(id, sprite, camera, view) {
   return muzzle.addScaledVector(new THREE.Vector3().subVectors(camera.position, muzzle).normalize(), towardCamera);
 }
 
-export function makeEnergy(scene, glow, roomEdge) {
+export function makeEnergy(scene, glow) {
   const effects = [];
   const geometry = new THREE.SphereGeometry(1, 10, 8);
   const materials = Object.fromEntries(Object.entries(COLORS).map(([id, color]) => [id, {
@@ -34,12 +35,15 @@ export function makeEnergy(scene, glow, roomEdge) {
   }]));
   const up = new THREE.Vector3(0, 0, 1);
 
-  function fire(id, muzzle, heading) {
+  function fire(id, muzzle, player, heading) {
     const direction = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
     const node = new THREE.Group();
-    node.position.copy(muzzle);
-    node.position.x = THREE.MathUtils.clamp(node.position.x, -roomEdge, roomEdge);
-    node.position.z = THREE.MathUtils.clamp(node.position.z, -roomEdge, roomEdge);
+    const origin = new THREE.Vector3(player.x, muzzle.y, player.z);
+    const bore = new THREE.Vector3().subVectors(muzzle, origin);
+    const length = bore.length();
+    bore.normalize();
+    const available = traceWalls(origin, bore, length, .02);
+    node.position.copy(origin).addScaledVector(bore, available);
     const {core, trail, halo} = materials[id];
     const streak = new THREE.Mesh(geometry, trail);
     streak.scale.set(.045, .045, 0);
@@ -60,16 +64,16 @@ export function makeEnergy(scene, glow, roomEdge) {
       shot.age += dt;
       const p = shot.node.position;
       if (shot.impact === null) {
-        p.addScaledVector(shot.direction, SPEED * dt);
-        if (Math.abs(p.x) < roomEdge && Math.abs(p.z) < roomEdge) {
+        const step = SPEED * dt;
+        const available = traceWalls(p, shot.direction, step, .04);
+        p.addScaledVector(shot.direction, available);
+        if (available === step) {
           shot.trail = Math.min(TRAIL_LENGTH, shot.age * SPEED);
           shot.streak.visible = true;
           shot.streak.scale.z = shot.trail / 2;
           shot.streak.position.copy(shot.direction).multiplyScalar(-shot.trail / 2);
           continue;
         }
-        p.x = THREE.MathUtils.clamp(p.x, -roomEdge, roomEdge);
-        p.z = THREE.MathUtils.clamp(p.z, -roomEdge, roomEdge);
         shot.impact = shot.age;
         shot.streak.visible = false;
         shot.tip.visible = false;
