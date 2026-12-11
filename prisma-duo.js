@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { makeCanvasRenderer } from './canvas-manga.js';
+import { makeCanvasRenderer } from './canvas-duo.js';
+import { makeEnergy } from './energy.js';
 
 const TAU = Math.PI * 2;
 const DIRECTIONS = 8;
@@ -11,15 +12,28 @@ const JUMP_PREP = .085;
 const AIR_TIME = 2 * JUMP_SPEED / GRAVITY;
 const JUMP_END = JUMP_PREP + AIR_TIME + .09;
 const DODGE_LENGTH = .44;
-const CROUCH_FPS = 19;
+const FIRE_DELAY = .235;
+const FIRE_POSE = .16;
 const JUMP_TIMING = [0, .03, .06, .084, .103, .137, .178, .225, .272, .356, .428, .52, .62, .75, .80];
 const CLIPS = {
   idle: { frames: 8, fps: 8, label: 'En repòs' },
-  walk: { frames: 16, fps: 18, label: 'Caminant' },
+  walk: { frames: 8, label: 'Caminant' },
   run: { frames: 16, fps: 28, label: 'Corrent' },
   jump: { frames: JUMP_TIMING.length, label: 'Saltant' },
   crouch: { frames: 7, label: 'Ajupida' },
   dodge: { frames: 7, label: 'Esquivant' },
+  fire: { frames: 2, label: 'Disparant' },
+};
+const PLAYERS = {
+  nara: {
+    name: 'Nara', height: 1.59,
+    files: { walk: 'nara-walk', fire: 'nara-fire' },
+  },
+  kael: {
+    name: 'Kael', height: 1.65,
+    files: Object.fromEntries(Object.keys(CLIPS).map(clip => [clip, 'kael-' + clip])),
+    frames: { idle: 4, run: 8, jump: 7, crouch: 5, dodge: 5 },
+  },
 };
 
 function makeGlowTexture() {
@@ -123,22 +137,24 @@ function makeLights(scene, glow) {
 function bindControls(canvas) {
   const keys = new Set();
   const captured = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown',
-    'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyC', 'KeyX']);
+    'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ', 'KeyE', 'KeyR', 'KeyC', 'KeyX', 'KeyF']);
   const stick = document.querySelector('#stick');
   const thumb = document.querySelector('#thumb');
   const runButton = document.querySelector('#run');
   const crouchButton = document.querySelector('#crouch');
   const control = {
-    axis: new THREE.Vector2(), keys, run: false, crouch: false, requestedJump: false, requestedDodge: false, reset: false,
+    axis: new THREE.Vector2(), keys, run: false, crouch: false, requestedJump: false, requestedDodge: false, requestedFire: false, fireHeld: false, reset: false,
     dragX: 0, dragY: 0, zoom: 0,
   };
 
   window.addEventListener('keydown', event => {
+    if (event.target instanceof HTMLSelectElement && /^(Arrow|Space)/.test(event.code)) return;
     if (!captured.has(event.code) || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
     event.preventDefault();
     keys.add(event.code);
     if (!event.repeat && event.code === 'Space') control.requestedJump = true;
+    if (!event.repeat && event.code === 'KeyF') control.requestedFire = true;
     if (!event.repeat && event.code === 'KeyX') control.requestedDodge = true;
     if (!event.repeat && event.code === 'KeyR') control.reset = true;
   });
@@ -146,12 +162,22 @@ function bindControls(canvas) {
   window.addEventListener('blur', () => {
     keys.clear();
     control.axis.set(0, 0);
-    control.requestedJump = control.requestedDodge = false;
+    control.requestedJump = control.requestedDodge = control.requestedFire = control.fireHeld = false;
     thumb.style.transform = '';
   });
   document.querySelector('#reset').addEventListener('click', () => { control.reset = true; });
   document.querySelector('#jump').addEventListener('click', () => { control.requestedJump = true; });
   document.querySelector('#dodge').addEventListener('click', () => { control.requestedDodge = true; });
+  const fireButton = document.querySelector('#fire');
+  fireButton.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    fireButton.setPointerCapture(event.pointerId);
+    control.fireHeld = control.requestedFire = true;
+  });
+  fireButton.addEventListener('lostpointercapture', () => { control.fireHeld = false; });
+  fireButton.addEventListener('click', event => {
+    if (event.detail === 0) control.requestedFire = true;
+  });
   crouchButton.addEventListener('click', () => {
     control.crouch = !control.crouch;
     crouchButton.setAttribute('aria-pressed', String(control.crouch));
@@ -225,17 +251,30 @@ export async function start() {
   makeRoom(scene, glow);
   const lights = makeLights(scene, glow);
   const loader = new THREE.TextureLoader();
-  const atlases = Object.fromEntries(await Promise.all(Object.entries(CLIPS).map(async ([name, clip]) => {
-    const texture = await loader.loadAsync(`./assets/${name}-motion.png`);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.magFilter = texture.minFilter = THREE.NearestFilter;
-    texture.generateMipmaps = false;
-    texture.repeat.set(1 / DIRECTIONS, 1 / clip.frames);
-    return [name, texture];
-  })));
+  const bank = new Map();
+  function loadPlayer(id) {
+    if (bank.has(id)) return bank.get(id);
+    const player = PLAYERS[id];
+    const load = Promise.all(Object.entries(CLIPS).map(async ([name, clip]) => {
+      const frames = player.frames?.[name] ?? clip.frames;
+      const file = player.files[name] ?? name + '-motion';
+      const texture = await loader.loadAsync(`./assets/${file}.png`);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.magFilter = texture.minFilter = THREE.NearestFilter;
+      texture.generateMipmaps = false;
+      texture.repeat.set(1 / DIRECTIONS, 1 / frames);
+      return [name, { ...clip, frames, texture }];
+    })).then(Object.fromEntries);
+    bank.set(id, load);
+    load.catch(() => bank.delete(id));
+    return load;
+  }
+  let activePlayer = 'nara';
+  let atlases = await loadPlayer(activePlayer);
+  const energy = makeEnergy(scene, glow, HALF_ROOM - .05);
 
   const character = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: atlases.idle, transparent: true, alphaTest: .5, toneMapped: false,
+    map: atlases.idle.texture, transparent: true, alphaTest: .5, toneMapped: false,
   }));
   character.center.set(.5, 14 / 192);
   character.scale.set(2.40, 2.88, 1);
@@ -254,7 +293,42 @@ export async function start() {
   let angle = .18, tilt = .24, distance = 6.15, heading = 0;
   let previous = performance.now(), clock = 0, phase = 0, jumpTime = null, currentClip = 'idle';
   let dodgeTime = null;
-  let crouchPhase = 0;
+  let crouchPhase = 0, cooldown = 0, firePose = 0;
+  const selector = document.querySelector('#character');
+  const actor = document.querySelector('#actor');
+  let selection = 0;
+  selector.value = activePlayer;
+  selector.disabled = false;
+  selector.addEventListener('change', async () => {
+    const id = selector.value;
+    const revision = ++selection;
+    if (id === activePlayer) {
+      status.hidden = true;
+      return;
+    }
+    status.textContent = `Carregant ${PLAYERS[id].name}…`;
+    status.hidden = false;
+    try {
+      const loaded = await loadPlayer(id);
+      if (revision !== selection) return;
+      atlases = loaded;
+      activePlayer = id;
+      actor.textContent = PLAYERS[id].name;
+      canvas.setAttribute('aria-label', `Sala tridimensional amb ${PLAYERS[id].name} en pixel art`);
+      document.documentElement.dataset.character = id;
+      currentClip = 'idle';
+      character.material.map = atlases.idle.texture;
+      pose.textContent = atlases.idle.label;
+      phase = firePose = 0;
+      status.hidden = true;
+      if (document.activeElement === selector) canvas.focus({ preventScroll: true });
+    } catch (error) {
+      if (revision !== selection) return;
+      console.error(error);
+      selector.value = activePlayer;
+      status.textContent = 'No s’ha pogut carregar el personatge. Torna’l a seleccionar.';
+    }
+  });
   const lowMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function resize() {
@@ -273,6 +347,8 @@ export async function start() {
     const dt = Math.min((now - previous) / 1000, .04);
     previous = now;
     clock += dt;
+    cooldown = Math.max(0, cooldown - dt);
+    firePose = Math.max(0, firePose - dt);
     if (input.reset) { angle = .18; tilt = .24; distance = 6.15; input.reset = false; }
     angle += input.dragX * -.008 + (has('KeyE') - has('KeyQ')) * dt * 1.9;
     tilt = THREE.MathUtils.clamp(tilt + input.dragY * .006, .09, .66);
@@ -303,8 +379,8 @@ export async function start() {
     }
     if (jumpTime !== null || dodgeTime !== null) crouchPhase = 0;
     else {
-      const delta = CROUCH_FPS * dt * (wantsCrouch ? 1 : -1);
-      crouchPhase = THREE.MathUtils.clamp(crouchPhase + delta, 0, CLIPS.crouch.frames - 1);
+      const delta = dt * 3.2 * (wantsCrouch ? 1 : -1);
+      crouchPhase = THREE.MathUtils.clamp(crouchPhase + delta, 0, 1);
     }
 
     let vx = 0, vz = 0;
@@ -321,27 +397,46 @@ export async function start() {
       vx = dx * speed;
       vz = dz * speed;
     }
+    const x = player.x, z = player.z;
     player.x = THREE.MathUtils.clamp(player.x + vx * dt, -EDGE, EDGE);
     player.z = THREE.MathUtils.clamp(player.z + vz * dt, -EDGE, EDGE);
+
+    const steps = Math.hypot(player.x - x, player.z - z);
+    const wantsFire = input.requestedFire || input.fireHeld || input.keys.has('KeyF');
+    if (wantsFire && cooldown === 0 && dodgeTime === null) {
+      energy.fire(activePlayer, player, heading, PLAYERS[activePlayer].height - crouchPhase * .51);
+      cooldown = FIRE_DELAY;
+      firePose = FIRE_POSE;
+      input.requestedFire = false;
+    }
 
     let nextClip = 'idle';
     if (jumpTime !== null) nextClip = 'jump';
     else if (dodgeTime !== null) nextClip = 'dodge';
     else if (crouchPhase > 0) nextClip = 'crouch';
-    else if (moving) nextClip = running ? 'run' : 'walk';
+    else if (firePose > 0 && steps <= .001) nextClip = 'fire';
+    else if (steps > .001) nextClip = running ? 'run' : 'walk';
     if (nextClip !== currentClip) {
       phase = 0;
       currentClip = nextClip;
-      character.material.map = atlases[currentClip];
-      pose.textContent = CLIPS[currentClip].label;
+      character.material.map = atlases[currentClip].texture;
+      pose.textContent = currentClip === 'crouch' && activePlayer === 'kael' ? 'Ajupit' : atlases[currentClip].label;
     }
-    const clip = CLIPS[currentClip];
+    const clip = atlases[currentClip];
     let frame;
-    if (jumpTime !== null) frame = JUMP_TIMING.findLastIndex(time => jumpTime >= time);
+    if (jumpTime !== null) {
+      const timelineIndex = JUMP_TIMING.findLastIndex(time => jumpTime >= time);
+      frame = Math.round(timelineIndex * (clip.frames - 1) / (JUMP_TIMING.length - 1));
+    }
     else if (dodgeTime !== null) frame = Math.min(clip.frames - 1, Math.floor(dodgeTime / DODGE_LENGTH * clip.frames));
-    else if (currentClip === 'crouch') frame = Math.round(crouchPhase);
+    else if (currentClip === 'crouch') frame = Math.round(crouchPhase * (clip.frames - 1));
+    else if (currentClip === 'fire') frame = Number(firePose < FIRE_POSE * .54);
+    else if (currentClip === 'walk') {
+      phase = (phase + steps * clip.frames / 1.85) % clip.frames;
+      frame = Math.floor(phase);
+    }
     else {
-      phase = (phase + dt * clip.fps) % clip.frames;
+      phase = (phase + dt * clip.fps * clip.frames / CLIPS[currentClip].frames) % clip.frames;
       frame = Math.floor(phase);
     }
 
@@ -368,7 +463,8 @@ export async function start() {
       light.pool.position.copy(light.spot.target.position);
       light.pool.position.y = .017 + index * .001;
     }
-    renderer.render(scene, camera, character, shadow, lights);
+    energy.update(dt);
+    renderer.render(scene, camera, character, shadow, lights, energy.effects);
   }
 
   renderer.setAnimationLoop(update);

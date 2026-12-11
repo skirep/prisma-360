@@ -27,21 +27,25 @@ footer { bottom: max(22px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
 .studio { color: #b6cdde; letter-spacing: .31em; font-size: .73rem; font-weight: 750; margin: 0; }
 h1 { margin: 0; font-size: clamp(29px, 5vw, 53px); letter-spacing: -.075em; line-height: 1.08; font-weight: 900; }
 h1 span { color: var(--aqua); }
-button, .readout, .hints {
+button, select, .readout, .hints {
   background: var(--glass);
   border: 1px solid var(--edge);
   color: inherit;
   box-shadow: 0 5px 25px #0005;
   border-radius: 12px;
 }
-button { pointer-events: auto; font: inherit; cursor: pointer; touch-action: manipulation; }
-button:focus-visible { outline: 2px solid var(--aqua); outline-offset: 4px; }
+button, select { pointer-events: auto; font: inherit; cursor: pointer; touch-action: manipulation; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--aqua); outline-offset: 4px; }
+.header-controls { display: flex; align-items: center; gap: 8px; }
+#character { height: 44px; min-width: 77px; padding: 0 8px; font-weight: 720; }
 #reset { width: 44px; height: 44px; font-size: 24px; }
 .readout, .hints { display: flex; padding: 9px 13px; align-items: center; gap: 11px; }
-.readout strong { letter-spacing: .18em; font-size: .75rem; }
+.readout strong { text-transform: uppercase; letter-spacing: .18em; font-size: .75rem; }
 #pose { color: #adbed4; }
 .dot { height: 7px; width: 7px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 10px var(--aqua); }
-.hints { gap: clamp(10px, 2vw, 24px); color: #c9d4e5; }
+.hints { flex-wrap: wrap; gap: clamp(8px, 1.4vw, 19px); color: #c9d4e5; }
+.hints span { white-space: nowrap; }
+[data-character="kael"] { --aqua: #ffb65d; }
 kbd { font: 700 11px ui-monospace, monospace; color: var(--aqua); }
 #status {
   position: absolute;
@@ -88,8 +92,9 @@ kbd { font: 700 11px ui-monospace, monospace; color: var(--aqua); }
     border: 1px solid #9defdfaa;
     pointer-events: none;
   }
-  .actions { display: grid; grid-template-columns: repeat(2, 60px); gap: 8px; }
-  .actions button { width: 60px; height: 54px; border-radius: 18px; font-size: .79rem; font-weight: 680; }
-  #jump { color: var(--aqua); border-color: #71f6dc99; }
+  .actions { display: grid; grid-template-columns: repeat(3, clamp(46px, 15vw, 64px)); gap: 8px; }
+  .actions button { width: 100%; height: 54px; border-radius: 18px; font-size: .79rem; font-weight: 680; }
+  #jump, #fire { color: var(--aqua); border-color: var(--aqua); }
+  #fire { grid-column: span 2; }
   #run[aria-pressed="true"], #crouch[aria-pressed="true"] { background: #1c5f65; }
 }

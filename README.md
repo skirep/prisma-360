@@ -12,14 +12,21 @@ Demo de Dejoco Arts. Nara és una protagonista adulta dibuixada en pixel art en 
 | Moviment | Fotogrames per angle |
 | --- | ---: |
 | Repòs | 8 |
-| Caminar | 16 |
+| Caminar | 8 |
 | Córrer | 16 |
 | Saltar | 15 |
 | Ajupir-se | 7 |
 | Esquivar | 7 |
+| Disparar | 2 |
 
-Els sis atles PNG tenen 552 cel·les transparents de 160 × 192 píxels. Cada fila conté els vuit angles en passos de 45°. Els fotogrames intermedis es generen abans de publicar els atles. El salt enllaça preparació, impuls, fase aèria i aterratge. Ajupir-se inclou una baixada, una postura sostinguda i una pujada.
+Els atles PNG de la Nara fan servir cel·les transparents de 160 × 192 píxels. Cada fila conté els vuit angles en passos de 45°. Els fotogrames intermedis es generen abans de publicar els atles. El salt enllaça preparació, impuls, fase aèria i aterratge. Ajupir-se inclou una baixada, una postura sostinguda i una pujada.
 
 ## Desenvolupament
 
 Executa `python -m http.server 8000` i obre `http://localhost:8000`. La demo es publica directament des de l’arrel de `main` amb GitHub Pages. Three.js es carrega des de jsDelivr amb una versió fixada. En dispositius sense WebGL 2, l’escena conserva la projecció 3D i els controls amb un renderitzador Canvas.
+
+## Personatges i dispars
+
+Tria **Nara** o **Kael** des del selector de la capçalera. Tots dos poden caminar, córrer, saltar, ajupir-se i esquivar. El cicle de caminar té vuit poses de cos sencer per angle i el seu avanç depèn del desplaçament del personatge.
+
+Prem o mantén **F** per disparar projectils d’energia en la direcció de la mirada. En una pantalla tàctil, fes servir **Dispara**. Els projectils s’aturen a les parets amb un flaix. La Nara dispara en turquesa i en Kael, en ambre.

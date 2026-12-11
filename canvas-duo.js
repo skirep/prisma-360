@@ -100,13 +100,35 @@ export function makeCanvasRenderer(canvas) {
     }
   }
 
+  function drawEnergy(effects, camera, zoom, playerDepth, behind) {
+    for (const shot of effects) {
+      const position = point.copy(shot.node.position).applyMatrix4(camera.matrixWorldInverse).toArray();
+      if (position[2] >= -near || (position[2] < playerDepth) !== behind) continue;
+      const [x,y] = project(position, zoom);
+      const size = shot.light.scale.x * zoom / -position[2];
+      if (shot.impact === null) {
+        const p = shot.node.position;
+        const d = shot.direction;
+        ctx.lineWidth = Math.max(1, size * .12);
+        shape([[p.x-d.x*.74,p.y,p.z-d.z*.74],p.toArray()], camera, zoom, shot.color);
+        ctx.lineWidth = 1;
+      }
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, size / 2);
+      halo.addColorStop(0, '#fff8dd');
+      halo.addColorStop(.28, shot.color + 'bf');
+      halo.addColorStop(1, shot.color + '00');
+      ctx.fillStyle = halo;
+      ctx.fillRect(x-size/2,y-size/2,size,size);
+    }
+  }
+
   return {
     setSize(width, height) {
       const scale = Math.min(window.devicePixelRatio || 1, 1.5);
       canvas.width = Math.max(1, Math.round(width * scale));
       canvas.height = Math.max(1, Math.round(height * scale));
     },
-    render(_scene, camera, character, shadow, lights) {
+    render(_scene, camera, character, shadow, lights, effects) {
       camera.updateMatrixWorld();
       const zoom = canvas.height / (2 * Math.tan(camera.fov * Math.PI / 360));
       drawRoom(camera, zoom);
@@ -125,6 +147,7 @@ export function makeCanvasRenderer(canvas) {
       const [x, y] = project(anchor, zoom);
       const width = character.scale.x * zoom / -anchor[2];
       const height = character.scale.y * zoom / -anchor[2];
+      drawEnergy(effects, camera, zoom, anchor[2], true);
       ctx.imageSmoothingEnabled = false;
       const sx = Math.round(offset.x * image.width);
       const sy = Math.round((1 - offset.y - repeat.y) * image.height);
@@ -132,6 +155,7 @@ export function makeCanvasRenderer(canvas) {
       const sh = Math.round(repeat.y * image.height);
       ctx.drawImage(image, sx, sy, sw, sh,
         x - width / 2, y - height * (1 - character.center.y), width, height);
+      drawEnergy(effects, camera, zoom, anchor[2], false);
     },
     setAnimationLoop(update) {
       function tick(time) {
